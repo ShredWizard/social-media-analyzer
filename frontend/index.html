@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Social Media Content Analyzer</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .upload-area {
+            border: 2px dashed #ccc;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            cursor: pointer;
+            transition: border-color 0.3s;
+        }
+        .upload-area:hover {
+            border-color: #007bff;
+        }
+        .upload-area.dragover {
+            border-color: #007bff;
+            background-color: #f0f8ff;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            width: 100%;
+            margin: 10px 0;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 5px;
+            background: #f8f9fa;
+        }
+        .suggestion {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 5px;
+            padding: 10px;
+            margin: 5px 0;
+        }
+        .loading {
+            text-align: center;
+            color: #007bff;
+        }
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin: 15px 0;
+        }
+        .stat-item {
+            background: #e9ecef;
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Social Media Content Analyzer</h1>
+        <p style="text-align: center; color: #666;">Upload PDF or image files to analyze your social media content</p>
+        
+        <div class="upload-area" id="dropZone">
+            <p>📁 Drag & drop a PDF or image file here</p>
+            <p><small>Supported formats: PDF, JPG, PNG (Max 10MB)</small></p>
+            <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" style="display: none;">
+        </div>
+        
+        <div id="fileInfo" style="margin: 10px 0;"></div>
+        
+        <button onclick="analyzeFile()" id="analyzeBtn" disabled>Analyze Content</button>
+        
+        <div id="loading" class="loading" style="display: none;">
+            <p>🔄 Processing your file... This may take a moment for images.</p>
+        </div>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        let selectedFile = null;
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const fileInfo = document.getElementById('fileInfo');
+        const loading = document.getElementById('loading');
+        const results = document.getElementById('results');
+
+        // Click to select file
+        dropZone.addEventListener('click', () => fileInput.click());
+        
+        // File selection handler
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        // Drag and drop handlers
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('dragover');
+            
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFileSelect(e.dataTransfer.files[0]);
+            }
+        });
+
+        // Also prevent default behavior on the entire document
+        document.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        document.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        function handleFileSelect(file) {
+            // Validate file type
+            const validTypes = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
+            if (!validTypes.includes(file.type)) {
+                showError('Please select a PDF or image file (JPG, PNG)');
+                return;
+            }
+
+            // Validate file size (10MB)
+            if (file.size > 10 * 1024 * 1024) {
+                showError('File size must be less than 10MB');
+                return;
+            }
+
+            selectedFile = file;
+            fileInfo.innerHTML = `<strong>Selected file:</strong> ${file.name} (${(file.size / 1024).toFixed(2)} KB)`;
+            analyzeBtn.disabled = false;
+        }
+
+        async function analyzeFile() {
+            if (!selectedFile) {
+                showError('Please select a file first');
+                return;
+            }
+
+            loading.style.display = 'block';
+            results.innerHTML = '';
+            analyzeBtn.disabled = true;
+
+            try {
+                // First, check if backend is reachable
+                const healthCheck = await fetch('http://localhost:5000/api/health');
+                if (!healthCheck.ok) {
+                    throw new Error('Backend server is not responding. Make sure it is running on port 5000.');
+                }
+
+                const formData = new FormData();
+                formData.append('file', selectedFile);
+
+                const response = await fetch('http://localhost:5000/api/analyze', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                // Check if response is JSON
+                const contentType = response.headers.get('content-type');
+                if (!contentType || !contentType.includes('application/json')) {
+                    const text = await response.text();
+                    throw new Error(`Server returned non-JSON response: ${text.substring(0, 100)}`);
+                }
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Analysis failed');
+                }
+
+                displayResults(data);
+            } catch (error) {
+                showError('Error: ' + error.message);
+                console.error('Analysis error:', error);
+            } finally {
+                loading.style.display = 'none';
+                analyzeBtn.disabled = false;
+            }
+        }
+
+        function displayResults(data) {
+            const { extractedText, analysis } = data;
+            
+            let resultsHTML = `
+                <div class="results">
+                    <h3>📊 Analysis Results</h3>
+                    
+                    <div class="stats">
+                        <div class="stat-item">
+                            <strong>Words</strong><br>${analysis.wordCount}
+                        </div>
+                        <div class="stat-item">
+                            <strong>Sentences</strong><br>${analysis.sentenceCount}
+                        </div>
+                        <div class="stat-item">
+                            <strong>Hashtags</strong><br>${analysis.hashtagCount}
+                        </div>
+                        <div class="stat-item">
+                            <strong>Mentions</strong><br>${analysis.mentionCount}
+                        </div>
+                    </div>
+                    
+                    <h4>Extracted Text:</h4>
+                    <div style="background: white; padding: 15px; border-radius: 5px; border: 1px solid #ddd; margin: 10px 0;">
+                        ${extractedText || 'No text could be extracted'}
+                    </div>
+                    
+                    <h4>💡 Engagement Suggestions:</h4>
+            `;
+
+            analysis.suggestions.forEach(suggestion => {
+                resultsHTML += `<div class="suggestion">${suggestion}</div>`;
+            });
+
+            resultsHTML += `</div>`;
+            results.innerHTML = resultsHTML;
+        }
+
+        function showError(message) {
+            results.innerHTML = `<div class="error">${message}</div>`;
+        }
+    </script>
+</body>
+</html>
